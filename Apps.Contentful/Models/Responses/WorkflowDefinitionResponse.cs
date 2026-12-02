@@ -20,6 +20,12 @@ public class WorkflowDefinitionResponse
     [Display("Entry ID")]
     public string EntryId { get; set; } = string.Empty;
 
+    [Display("Locale")]
+    public string? Locale { get; set; }
+
+    [Display("Variable value preset ID")]
+    public string? VariableValuePresetId { get; set; }
+
     [Display("Current step")]
     public WorkflowStep CurrentStep { get; set; } = new ();
     

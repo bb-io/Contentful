@@ -16,5 +16,11 @@ public class WorkflowResponse
     [Display("Entity ID")]
     public string EntityId { get; set; } = string.Empty;
 
+    [Display("Variable value preset ID")]
+    public string? VariableValuePresetId { get; set; }
+
+    [Display("Locale")]
+    public string? Locale { get; set; }
+
     public int Version { get; set; }
 }

@@ -10,20 +10,28 @@ using Blackbird.Applications.Sdk.Common.Exceptions;
 using Blackbird.Applications.Sdk.Common.Invocation;
 using Blackbird.Applications.Sdk.Utils.Extensions.Http;
 using Blackbird.Applications.Sdk.Utils.Extensions.Sdk;
+using Newtonsoft.Json.Linq;
 using RestSharp;
+using System.Text.RegularExpressions;
 
 namespace Apps.Contentful.Actions;
 
 [ActionList("Workflows")]
 public class WorkflowActions(InvocationContext invocationContext) : ContentfulInvocable(invocationContext)
 {
-    [Action("Search workflows", Description = "Search for active workflows based on the provided inputs")]
-    public async Task<WorkflowsResponse> SearchWorkflowsAsync([ActionParameter] SearchWorkflowsRequest searchRequest)
-    {
-        var client = new ContentfulRestClient(Creds, searchRequest.Environment);
-        var workflowsRequest = new ContentfulRestRequest("/workflows", Method.Get, Creds);
-        var workflows = await client.Paginate<WorkflowDto>(workflowsRequest);
 
+    [Action("Search workflows", Description = "Search for active workflows based on the provided inputs")]
+    public async Task<WorkflowsResponse> SearchWorkflowsAsync(
+        [ActionParameter] SearchWorkflowsRequest searchRequest)
+    {
+        var client = new ContentfulRestClient(
+            Creds, searchRequest.Environment);
+
+        var workflowsRequest = new ContentfulRestRequest(
+            "/workflows", Method.Get, Creds);
+
+        var workflows = await client.Paginate<WorkflowDto>(
+            workflowsRequest);
 
         if (searchRequest.UpdatedAfter.HasValue)
         {
@@ -38,13 +46,15 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
             WorkflowDefinitionId = workflow.Sys.WorkflowDefinition.Sys.Id,
             Version = workflow.Sys.Version,
             EntityId = workflow.Sys.Entity.Sys.Id,
-            WorkflowId = workflow.Sys.Id
+            WorkflowId = workflow.Sys.Id,
+            VariableValuePresetId = workflow.Sys.VariableValuePreset?.Sys?.Id
         });
 
         if (!string.IsNullOrEmpty(searchRequest.WorkflowDefinitionId))
         {
             workflowResponses = workflowResponses
-                .Where(workflow => workflow.WorkflowDefinitionId == searchRequest.WorkflowDefinitionId);
+                .Where(workflow =>
+                    workflow.WorkflowDefinitionId == searchRequest.WorkflowDefinitionId);
         }
 
         var workflowDefinitionIds = workflowResponses
@@ -54,8 +64,11 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
 
         var definitionTasks = workflowDefinitionIds.Select(id =>
         {
-            var defRequest = new ContentfulRestRequest($"/workflow_definitions/{id}", Method.Get, Creds);
-            return client.ExecuteWithErrorHandling<WorkflowDefinitionDto>(defRequest);
+            var defRequest = new ContentfulRestRequest(
+                $"/workflow_definitions/{id}", Method.Get, Creds);
+
+            return client.ExecuteWithErrorHandling<WorkflowDefinitionDto>(
+                defRequest);
         });
 
         var workflowDefinitions = await Task.WhenAll(definitionTasks);
@@ -65,20 +78,28 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
             .ToDictionary(def => def.Sys.Id, def => def);
 
         var workflowStepResponses = new List<WorkflowDefinitionResponse>();
+
         foreach (var workflowResponse in workflowResponses)
         {
-            if (!workflowDefinitionDict.TryGetValue(workflowResponse.WorkflowDefinitionId, out var workflowDefinition))
+            if (!workflowDefinitionDict.TryGetValue(
+                    workflowResponse.WorkflowDefinitionId,
+                    out var workflowDefinition))
             {
                 continue;
             }
 
-            var currentStep = workflowDefinition.Steps.FirstOrDefault(x => x.StepId == workflowResponse.StepId)
-                              ?? new WorkflowStep();
+            var currentStep = workflowDefinition.Steps
+                .FirstOrDefault(x => x.StepId == workflowResponse.StepId)
+                ?? new WorkflowStep();
+
             var currentStepIndex = workflowDefinition.Steps.IndexOf(currentStep);
-            var nextStep = (currentStepIndex + 1) < workflowDefinition.Steps.Count
+
+            var nextStep = currentStepIndex >= 0 &&
+                           currentStepIndex + 1 < workflowDefinition.Steps.Count
                 ? workflowDefinition.Steps[currentStepIndex + 1]
                 : null;
-            var previousStep = (currentStepIndex - 1) >= 0
+
+            var previousStep = currentStepIndex > 0
                 ? workflowDefinition.Steps[currentStepIndex - 1]
                 : null;
 
@@ -91,30 +112,51 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
                 EntryId = workflowResponse.EntityId,
                 CurrentStep = currentStep,
                 NextStep = nextStep,
-                PreviousStep = previousStep
+                PreviousStep = previousStep,
+
+                Locale = ResolveWorkflowLocale(
+                    workflowResponse,
+                    workflowDefinition),
+
+                VariableValuePresetId = workflowResponse.VariableValuePresetId
             });
         }
 
         if (searchRequest.CurrentStepNames != null)
         {
-            workflowStepResponses = workflowStepResponses.Where(x =>
-                x.CurrentStep != null! &&
-                searchRequest.CurrentStepNames.Contains(x.CurrentStep.Name))
+            workflowStepResponses = workflowStepResponses
+                .Where(x =>
+                    x.CurrentStep != null &&
+                    searchRequest.CurrentStepNames.Contains(x.CurrentStep.Name))
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(searchRequest.Locale))
+        {
+            workflowStepResponses = workflowStepResponses
+                .Where(w => string.Equals(
+                    w.Locale,
+                    searchRequest.Locale,
+                    StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
         return new WorkflowsResponse(workflowStepResponses);
     }
 
-    [Action("Find workflow for entry", Description = "Get workflow details for a specific entry")]
+
+    [Action("Find workflow for entry",
+    Description = "Get workflow details for a specific entry")]
     public async Task<WorkflowDefinitionResponse?> FindWorkflowForEntryAsync(
     [ActionParameter] FindWorkflowForEntryRequest request)
     {
-        var workflows = await SearchWorkflowsAsync(new SearchWorkflowsRequest
-        {
-            WorkflowDefinitionId = request.WorkflowDefinitionId,
-            Environment = request.Environment
-        });
+        var workflows = await SearchWorkflowsAsync(
+            new SearchWorkflowsRequest
+            {
+                WorkflowDefinitionId = request.WorkflowDefinitionId,
+                Environment = request.Environment,
+                Locale = request.Locale
+            });
 
         return workflows.Workflows.FirstOrDefault(w =>
             w.EntryId == request.EntryId &&
@@ -242,4 +284,56 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
 
         return new WorkflowChangelogResponse(changelogItems);
     }
+
+
+    private static string? ResolveWorkflowLocale(
+        WorkflowResponse workflow,
+        WorkflowDefinitionDto definition)
+    {
+        if (string.IsNullOrWhiteSpace(workflow.VariableValuePresetId))
+            return null;
+
+        var locales = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var appliesTo in definition.AppliesTo ?? [])
+        {
+            if (appliesTo?.LinkType != "Entry")
+                continue;
+
+            var localeVariableIds = (appliesTo.Variables ?? [])
+                .Where(v => v != null && v.Type == "locale")
+                .Select(v => v.Id)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var presets = (appliesTo.VariableValuePresets ?? [])
+                .Where(p => p != null &&
+                    p.Id == workflow.VariableValuePresetId);
+
+            foreach (var preset in presets)
+            {
+                foreach (var variableValue in preset.VariableValues ?? [])
+                {
+                    var variableId = variableValue?.Variable?.Sys?.Id;
+
+                    if (string.IsNullOrWhiteSpace(variableId) ||
+                        !localeVariableIds.Contains(variableId))
+                        continue;
+
+                    if (variableValue?.Value?.Type != JTokenType.String)
+                        continue;
+
+                    var locale = variableValue.Value.Value<string>();
+
+                    if (!string.IsNullOrWhiteSpace(locale))
+                        locales.Add(locale);
+                }
+            }
+        }
+
+        return locales.Count == 1
+            ? locales.Single()
+            : null;
+    }
+
 }
