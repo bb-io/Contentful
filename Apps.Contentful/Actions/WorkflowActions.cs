@@ -145,38 +145,23 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
     }
 
 
-    [Action("Find workflow for entry", Description = "Get workflow details for a specific entry")]
+    [Action("Find workflow for entry",
+    Description = "Get workflow details for a specific entry")]
     public async Task<WorkflowDefinitionResponse?> FindWorkflowForEntryAsync(
     [ActionParameter] FindWorkflowForEntryRequest request)
     {
+        var workflows = await SearchWorkflowsAsync(
+            new SearchWorkflowsRequest
+            {
+                WorkflowDefinitionId = request.WorkflowDefinitionId,
+                Environment = request.Environment,
+                Locale = request.Locale
+            });
 
-    var workflows = await SearchWorkflowsAsync(new SearchWorkflowsRequest
-    {
-        WorkflowDefinitionId = request.WorkflowDefinitionId,
-        Environment = request.Environment,
-        Locale = request.Locale
-    });
-
-    var matches = workflows.Workflows
-        .Where(w =>
+        return workflows.Workflows.FirstOrDefault(w =>
             w.EntryId == request.EntryId &&
-            w.WorkflowDefinitionId == request.WorkflowDefinitionId)
-        .ToList();
-
-    if (string.IsNullOrWhiteSpace(request.Locale))
-    {
-        return matches.FirstOrDefault();
+            w.WorkflowDefinitionId == request.WorkflowDefinitionId);
     }
-
-    //if (matches.Count > 1)
-    //{
-    //    throw new PluginMisconfigurationException(
-    //        $"Multiple workflows found for entry " +
-    //        $"'{request.EntryId}' and locale '{request.Locale}'.");
-    //}
-
-    return matches.FirstOrDefault();
-}
 
     [Action("Get workflow", Description = "Returns details of a specific workflow based on the workflow ID")]
     public async Task<WorkflowResponse> GetWorkflowAsync([ActionParameter] WorkflowIdentifier workflowRequest)
@@ -300,9 +285,10 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
         return new WorkflowChangelogResponse(changelogItems);
     }
 
+
     private static string? ResolveWorkflowLocale(
-    WorkflowResponse workflow,
-    WorkflowDefinitionDto definition)
+        WorkflowResponse workflow,
+        WorkflowDefinitionDto definition)
     {
         if (string.IsNullOrWhiteSpace(workflow.VariableValuePresetId))
             return null;
@@ -310,28 +296,31 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
         var locales = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase);
 
-        foreach (var appliesTo in definition.AppliesTo)
+        foreach (var appliesTo in definition.AppliesTo ?? [])
         {
-            if (appliesTo.LinkType != "Entry")
+            if (appliesTo?.LinkType != "Entry")
                 continue;
 
-            var localeVariableIds = appliesTo.Variables
-                .Where(v => v.Type == "locale")
+            var localeVariableIds = (appliesTo.Variables ?? [])
+                .Where(v => v != null && v.Type == "locale")
                 .Select(v => v.Id)
                 .ToHashSet(StringComparer.Ordinal);
 
-            var presets = appliesTo.VariableValuePresets
-                .Where(p => p.Id == workflow.VariableValuePresetId);
+            var presets = (appliesTo.VariableValuePresets ?? [])
+                .Where(p => p != null &&
+                    p.Id == workflow.VariableValuePresetId);
 
             foreach (var preset in presets)
             {
-                foreach (var variableValue in preset.VariableValues)
+                foreach (var variableValue in preset.VariableValues ?? [])
                 {
-                    if (!localeVariableIds.Contains(
-                            variableValue.Variable.Sys.Id))
+                    var variableId = variableValue?.Variable?.Sys?.Id;
+
+                    if (string.IsNullOrWhiteSpace(variableId) ||
+                        !localeVariableIds.Contains(variableId))
                         continue;
 
-                    if (variableValue.Value?.Type != JTokenType.String)
+                    if (variableValue?.Value?.Type != JTokenType.String)
                         continue;
 
                     var locale = variableValue.Value.Value<string>();
@@ -346,4 +335,5 @@ public class WorkflowActions(InvocationContext invocationContext) : ContentfulIn
             ? locales.Single()
             : null;
     }
+
 }
