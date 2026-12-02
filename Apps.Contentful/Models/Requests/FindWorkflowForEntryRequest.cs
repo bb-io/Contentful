@@ -9,5 +9,8 @@ namespace Apps.Contentful.Models.Requests
     {
         [Display("Workflow definition ID"), DataSource(typeof(WorkflowDefinitionDataHandler))]
         public string WorkflowDefinitionId { get; set; } = string.Empty;
+
+        [DataSource(typeof(LocaleDataSourceHandler))]
+        public string? Locale { get; set; }
     }
 }

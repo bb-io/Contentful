@@ -15,4 +15,7 @@ public class SearchWorkflowsRequest : EnvironmentIdentifier
 
     [Display("Updated after", Description = "Only return workflows updated on or after this date")]
     public DateTime? UpdatedAfter { get; set; }
+
+    [DataSource(typeof(LocaleDataSourceHandler))]
+    public string? Locale { get; set; }
 }
