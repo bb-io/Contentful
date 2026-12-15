@@ -47,7 +47,8 @@ public class EntryToHtmlConverter(
             {
                 throw new Exception(
                     $"Error converting Contentful entry {x.Id} to HTML for locale {locale} (space {spaceId}); " +
-                    $"Exception message: {ex.Message}; Exception type: {ex.GetType()} | {JsonConvert.SerializeObject(x.EntryFields)};");
+                    $"Exception message: {ex.Message}; Exception type: {ex.GetType()} | {JsonConvert.SerializeObject(x.EntryFields)};",
+                    ex);
             }
         });
 
@@ -418,42 +419,42 @@ public class EntryToHtmlConverter(
 
             if (asset?.Files != null)
             {
-                foreach (var fileEntry in asset.Files)
+                foreach (var (fileLocale, file) in asset.Files)
                 {
-                    var fileLocale = fileEntry.Key;
-                    var file = fileEntry.Value;
-
-                    if (file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrEmpty(file?.Url) ||
+                        file.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
                     {
-                        var imageUrl = file.Url;
-
-                        if (imageUrl.StartsWith("//"))
-                        {
-                            imageUrl = "https:" + imageUrl;
-                        }
-                        else if (imageUrl.StartsWith("/"))
-                        {
-                            imageUrl = "https://images.ctfassets.net" + imageUrl;
-                        }
-
-                        var imgNode = doc.CreateElement("img");
-                        imgNode.SetAttributeValue("src", imageUrl);
-                        imgNode.SetAttributeValue(ConvertConstants.FieldTypeAttribute, field.Type);
-                        imgNode.SetAttributeValue(ConvertConstants.FieldIdAttribute, field.Id);
-                        imgNode.SetAttributeValue("data-contentful-link-type", linkType);
-                        imgNode.SetAttributeValue("data-contentful-link-id", linkId);
-                        imgNode.SetAttributeValue(ConvertConstants.BlackbirdKey, $"{entryId}-{field.Id}");
-
-                        var altText = asset.Title?.ContainsKey(fileLocale) ?? false
-                            ? asset.Title[fileLocale]
-                            : "";
-                        if (!string.IsNullOrWhiteSpace(altText))
-                        {
-                            imgNode.SetAttributeValue("alt", altText);
-                        }
-
-                        return imgNode;
+                        continue;
                     }
+                    
+                    string imageUrl = file.Url;
+
+                    if (imageUrl.StartsWith("//"))
+                    {
+                        imageUrl = "https:" + imageUrl;
+                    }
+                    else if (imageUrl.StartsWith("/"))
+                    {
+                        imageUrl = "https://images.ctfassets.net" + imageUrl;
+                    }
+
+                    var imgNode = doc.CreateElement("img");
+                    imgNode.SetAttributeValue("src", imageUrl);
+                    imgNode.SetAttributeValue(ConvertConstants.FieldTypeAttribute, field.Type);
+                    imgNode.SetAttributeValue(ConvertConstants.FieldIdAttribute, field.Id);
+                    imgNode.SetAttributeValue("data-contentful-link-type", linkType);
+                    imgNode.SetAttributeValue("data-contentful-link-id", linkId);
+                    imgNode.SetAttributeValue(ConvertConstants.BlackbirdKey, $"{entryId}-{field.Id}");
+
+                    var altText = asset.Title?.ContainsKey(fileLocale) ?? false
+                        ? asset.Title[fileLocale]
+                        : "";
+                    if (!string.IsNullOrWhiteSpace(altText))
+                    {
+                        imgNode.SetAttributeValue("alt", altText);
+                    }
+
+                    return imgNode;
                 }
             }
         }
